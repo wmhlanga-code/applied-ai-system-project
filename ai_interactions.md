@@ -29,6 +29,46 @@ I asked Claude Code to find all logical errors in `app.py`, then refactor the ga
 
 ---
 
+## Agentic Workflow Enhancement (multi-step reasoning + tool calls)
+
+The hint coach is orchestrated by a deterministic planning agent
+(`agent.py`, `run_agent`). Rather than one opaque call, the agent follows an
+explicit five-step decision chain, calling discrete tools and reasoning about
+each observation:
+
+1. **`reason_about_guess`** — call the rule-based coach to get the surviving range, midpoint, and confidence.
+2. **(planning)** — decide `commit`, `explore_cautiously`, or `reset` based on confidence and whether feedback is contradictory.
+3. **`retrieve_strategy`** — RAG lookup grounding the advice in the strategy playbook.
+4. **`style_output`** — render the tip in the requested persona/tone.
+5. **(self_check)** — verify the guess sits inside the range; refuse and correct otherwise.
+
+**Full reasoning traces are committed to [`logs/agent_traces.md`](logs/agent_traces.md)** (three scenarios: opening move, mid-game, and a contradictory-feedback reset). Regenerate them with:
+
+```bash
+python3 -c "from agent import run_agent, format_trace; from retriever import Retriever; \
+print(format_trace(run_agent(1,100,[(50,'Too High'),(25,'Too Low')], retriever=Retriever(), persona='analyst', difficulty='Hard')))"
+```
+
+**Embedded example — contradictory feedback triggers a reset decision:**
+
+```
+Decision: reset · Guess: 50 · Confidence: 0% · Persona: drill_sergeant
+
+Step 1 — reason_about_guess
+  Observation: range=[1, 100], suggestion=50, confidence=0.0, strategy='Reset (inconsistent feedback)'
+Step 2 — (planning)
+  Thought: The coach flagged contradictory feedback. Decision: discard the history and restart.
+  Observation: decision=reset
+Step 3 — retrieve_strategy
+  Observation: retrieved difficulty_notes.md (score=0.374)
+Step 4 — style_output (drill_sergeant)
+  Observation: LISTEN UP! TARGET IS BETWEEN 1 AND 100. GUESS 50. MOVE!
+Step 5 — (self_check)
+  Observation: within_bounds=True
+```
+
+---
+
 ## Test Generation (SF7)
 
 > Document how you used AI to help generate or improve tests.

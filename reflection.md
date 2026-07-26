@@ -43,7 +43,19 @@ To:
 
 - Give one example of an AI suggestion that was incorrect or misleading (including what the AI suggested and how you verified the result).
 
-I didn't really experience any misleading suggestions.
+When adding docstrings and type hints to `logic_utils.py`, the AI wrote modern
+Python 3.10+ union syntax like `def parse_guess(raw: str) -> tuple[bool, int | None, str | None]`.
+That looked fine but actually broke on import under Python 3.9 with a
+`TypeError`. I caught it by running `pytest`, which failed at collection time
+rather than on any assertion. The fix was to add `from __future__ import
+annotations` and use `Optional`/`Tuple` from `typing`. It taught me that
+AI-suggested code can be syntactically valid yet still fail on the actual
+runtime version I'm using, so running the tests is what actually verifies it.
+
+A second, subtler one: when I extended the project with the AI hint coach, the
+opening-move tip was rendered as "I'm fairly confident" even though the coach
+had received no feedback yet. My manual review pass (`human_eval.md`) flagged
+this as over-confident wording, which I logged as a known limitation.
 
 ---
 
@@ -51,7 +63,7 @@ I didn't really experience any misleading suggestions.
 
 - How did you decide whether a bug was really fixed?
 
-I verified each fix by running the app and manually reproducing the original broken behavior. For example, after fixing the scoring bug I entered a guess higher than the secret on both odd and even attempts and confirmed the score decreased by 5 each time. I also ran `pytest tests/test_game_logic.py` to confirm all 22 unit tests passed, including the new tests I wrote specifically to target the scoring bug.
+I verified each fix by running the app and manually reproducing the original broken behavior. For example, after fixing the scoring bug I entered a guess higher than the secret on both odd and even attempts and confirmed the score decreased by 5 each time. I also ran `pytest tests/` to confirm all unit tests passed (33 game-logic tests, and 77 in total once the AI hint coach, RAG, agent, and persona features were added), including the new tests I wrote specifically to target the scoring bug.
 
 - Describe at least one test you ran (manual or using pytest)  
   and what it showed you about your code.
