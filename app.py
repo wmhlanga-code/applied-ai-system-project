@@ -1,5 +1,29 @@
+import logging
 import random
+
 import streamlit as st
+
+from hint_coach import suggest_next_guess
+from personas import PERSONAS, apply_persona
+
+# Log coach warnings/errors (bad state, contradictory hints) to the console
+# so failures are recorded with a reason rather than silently swallowed.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(name)s %(levelname)s %(message)s",
+)
+
+
+@st.cache_resource
+def get_retriever():
+    """Load the RAG knowledge base once. Returns None if it fails to load."""
+    try:
+        from retriever import Retriever
+
+        return Retriever()
+    except Exception as exc:  # noqa: BLE001 - the game works without RAG
+        logging.getLogger("app").warning("Knowledge base unavailable: %s", exc)
+        return None
 
 def get_range_for_difficulty(difficulty: str):
     if difficulty == "Easy":
@@ -75,6 +99,14 @@ difficulty = st.sidebar.selectbox(
     index=1,
 )
 
+coach_persona = st.sidebar.selectbox(
+    "Coach tone",
+    list(PERSONAS.keys()),
+    index=0,
+    help="Persona/tone specialization: same advice, different voice.",
+)
+st.sidebar.caption(PERSONAS[coach_persona])
+
 attempt_limit_map = {
     "Easy": 6,
     "Normal": 8,
@@ -101,6 +133,10 @@ if "status" not in st.session_state:
 
 if "history" not in st.session_state:
     st.session_state.history = []
+
+# Parallel history of (guess, outcome) pairs that the AI coach reasons over.
+if "coach_history" not in st.session_state:
+    st.session_state.coach_history = []
 
 st.subheader("Make a guess")
 
@@ -133,6 +169,8 @@ if new_game:
     st.session_state.attempts = 0
     st.session_state.status = "playing"
     st.session_state.secret = random.randint(low, high)
+    st.session_state.history = []
+    st.session_state.coach_history = []
     st.success("New game started.")
     st.rerun()
 
@@ -160,6 +198,9 @@ if submit:
             secret = st.session_state.secret
 
         outcome, message = check_guess(guess_int, secret)
+
+        # Record the (guess, outcome) pair so the AI coach can learn from it.
+        st.session_state.coach_history.append((guess_int, outcome))
 
         if show_hint:
             diff = abs(guess_int - st.session_state.secret)
@@ -195,6 +236,30 @@ if submit:
                     f"The secret was {st.session_state.secret}. "
                     f"Score: {st.session_state.score}"
                 )
+
+if st.session_state.status == "playing":
+    st.divider()
+    st.subheader("🤖 AI Hint Coach")
+    try:
+        hint = suggest_next_guess(
+            low,
+            high,
+            st.session_state.coach_history,
+            retriever=get_retriever(),
+            difficulty=difficulty,
+        )
+        st.write(apply_persona(hint, coach_persona))
+        cols = st.columns(3)
+        cols[0].metric("Suggested guess", hint.suggestion)
+        cols[1].metric("Confidence", f"{hint.confidence:.0%}")
+        cols[2].metric("Range left", f"{hint.low}–{hint.high}")
+        st.progress(hint.confidence, text=f"Strategy: {hint.strategy}")
+        if hint.retrieved_note:
+            with st.expander(f"📚 Strategy from the playbook ({hint.retrieved_source})"):
+                st.write(hint.retrieved_note)
+    except Exception as exc:  # noqa: BLE001 - keep the game playable
+        logging.getLogger("app").exception("Hint coach failed: %s", exc)
+        st.warning("The hint coach is unavailable right now — keep guessing!")
 
 if st.session_state.history:
     st.divider()
