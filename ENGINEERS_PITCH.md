@@ -1,4 +1,4 @@
-# Engineer's Pitch: AI-Assisted Number Guessing System
+# AI-Assisted Number Guessing System
 
 ## The Problem
 
